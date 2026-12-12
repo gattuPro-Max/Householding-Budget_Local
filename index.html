@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <!-- このページから外部への通信をすべて禁止する（家計データが外に出ないことをブラウザに保証させる） -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f6e56">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="家計簿">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <title>家計簿</title>
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="screen-title">入力</h1>
+    <div class="month-total"><span>今月</span><strong id="header-total">¥0</strong></div>
+  </header>
+
+  <main>
+    <!-- 入力 -->
+    <section id="view-input" class="view active">
+      <div class="card">
+        <h2>レシートを読み取る</h2>
+        <p class="hint">ショートカットで写真を選んで読み取り、終わったらこの画面に戻って「取り込む」を押します。</p>
+        <div class="row">
+          <button id="btn-run-shortcut" class="primary">レシートを読み取る</button>
+          <button id="btn-import-clipboard" class="secondary">取り込む</button>
+        </div>
+        <div id="return-banner" class="banner hidden">読み取りが終わったら「取り込む」をタップしてください。</div>
+        <div id="paste-fallback" class="hidden">
+          <p class="hint">クリップボードを直接読めませんでした。下の欄を長押しして「ペースト」してください。</p>
+          <textarea id="paste-area" rows="5" placeholder="ここに貼り付け"></textarea>
+          <button id="btn-parse-paste" class="secondary full">この文字で取り込む</button>
+        </div>
+      </div>
+
+      <div id="review" class="card hidden">
+        <h2>読み取り結果の確認 <span id="review-count" class="badge"></span></h2>
+        <p class="hint">金額や費目がおかしければ直してから登録してください。直した費目は店ごとに覚えます。</p>
+        <div id="clipboard-notice" class="banner hidden">
+          <span id="clipboard-notice-text">クリップボードにレシートの文字が残っています。</span>
+          <button id="btn-clear-clipboard" class="secondary full">クリップボードを消す</button>
+        </div>
+        <div id="review-list"></div>
+        <div class="row">
+          <button id="btn-review-cancel" class="secondary">やめる</button>
+          <button id="btn-review-save" class="primary">まとめて登録</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>手入力</h2>
+        <form id="manual-form" autocomplete="off">
+          <div class="grid2">
+            <label>日付<input type="date" name="date" required></label>
+            <label>金額<input type="number" name="amount" inputmode="numeric" min="1" step="1" placeholder="0" required></label>
+          </div>
+          <label>費目<select name="category"></select></label>
+          <label>店名<input type="text" name="store" placeholder="例：イオン"></label>
+          <label>メモ<input type="text" name="memo" placeholder="任意"></label>
+          <button type="submit" class="primary full">登録</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- 一覧 -->
+    <section id="view-list" class="view">
+      <div class="month-nav">
+        <button class="icon-btn" data-month-step="-1" aria-label="前の月">‹</button>
+        <span class="month-label"></span>
+        <button class="icon-btn" data-month-step="1" aria-label="次の月">›</button>
+      </div>
+      <div class="card total-card"><span>合計</span><strong id="list-total">¥0</strong></div>
+      <div id="entry-list"></div>
+    </section>
+
+    <!-- グラフ -->
+    <section id="view-chart" class="view">
+      <div class="month-nav">
+        <button class="icon-btn" data-month-step="-1" aria-label="前の月">‹</button>
+        <span class="month-label"></span>
+        <button class="icon-btn" data-month-step="1" aria-label="次の月">›</button>
+      </div>
+      <div class="card">
+        <h2>費目ごと</h2>
+        <div id="chart-category"></div>
+      </div>
+      <div class="card">
+        <h2>直近6か月</h2>
+        <div id="chart-months" class="months-chart"></div>
+      </div>
+    </section>
+
+    <!-- 設定 -->
+    <section id="view-settings" class="view">
+      <div class="card">
+        <h2>ショートカット</h2>
+        <label>呼び出すショートカットの名前<input type="text" id="set-shortcut-name"></label>
+        <p class="hint">ショートカットアプリで作った名前と完全に同じにしてください。</p>
+      </div>
+      <div class="card">
+        <h2>アプリの更新</h2>
+        <p class="hint">新しいバージョンが公開されても、ここで「更新する」を押すまで切り替わりません。身に覚えのない更新は適用しないでください。</p>
+        <p id="version-status" class="version-status">バージョンを確認しています…</p>
+        <div class="row">
+          <button id="btn-check-update" class="secondary">更新を確認</button>
+          <button id="btn-apply-update" class="primary hidden">更新する</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>バックアップ</h2>
+        <p class="hint">データはこのiPhoneの中にしかありません。ときどき書き出して「ファイル」アプリに保存してください。バックアップは合言葉で暗号化されます。</p>
+        <div class="stack">
+          <button id="btn-export-json" class="secondary full">暗号化バックアップを書き出す</button>
+          <label class="file-btn secondary">バックアップから復元<input type="file" id="import-json" accept="application/json,.json,.kakeibo"></label>
+          <button id="btn-export-csv" class="secondary full">CSVで書き出す（暗号化されません）</button>
+        </div>
+        <p class="hint">合言葉を忘れると、バックアップは誰にも（作者にも）戻せません。</p>
+        <p id="persist-status" class="hint"></p>
+      </div>
+      <div class="card">
+        <h2>覚えた分類</h2>
+        <div id="learned-list"></div>
+      </div>
+      <div class="card">
+        <h2>データの削除</h2>
+        <button id="btn-delete-all" class="danger full">すべてのデータを削除</button>
+      </div>
+      <p class="hint center">このアプリは外部と通信しません。データは端末内のブラウザ保存領域だけに保存されます。</p>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-view="input" class="active">入力</button>
+    <button data-view="list">一覧</button>
+    <button data-view="chart">グラフ</button>
+    <button data-view="settings">設定</button>
+  </nav>
+
+  <dialog id="edit-dialog">
+    <form id="edit-form" method="dialog">
+      <h2>編集</h2>
+      <div class="grid2">
+        <label>日付<input type="date" name="date" required></label>
+        <label>金額<input type="number" name="amount" inputmode="numeric" min="1" step="1" required></label>
+      </div>
+      <label>費目<select name="category"></select></label>
+      <label>店名<input type="text" name="store"></label>
+      <label>メモ<input type="text" name="memo"></label>
+      <div class="row">
+        <button type="button" id="btn-edit-delete" class="danger">削除</button>
+        <button type="button" id="btn-edit-cancel" class="secondary">閉じる</button>
+        <button type="submit" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="pass-dialog">
+    <form id="pass-form" method="dialog">
+      <h2 id="pass-title">合言葉</h2>
+      <p id="pass-hint" class="hint"></p>
+      <label>合言葉<input type="password" name="pass1" autocomplete="new-password" minlength="8" required></label>
+      <label id="pass2-label">もう一度<input type="password" name="pass2" autocomplete="new-password" minlength="8"></label>
+      <p id="pass-error" class="warn-text hidden"></p>
+      <div class="row">
+        <button type="button" id="btn-pass-cancel" class="secondary">やめる</button>
+        <button type="submit" id="btn-pass-ok" class="primary">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="parser.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
